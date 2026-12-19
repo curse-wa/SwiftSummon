@@ -1,0 +1,8 @@
+package-as: MinimalSummons
+enable-nolib-creation: no
+
+ignore:
+  - README.md
+  - README.txt
+  - AGENTS.md
+  - Sync-Addon.ps1

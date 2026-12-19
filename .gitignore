@@ -1,0 +1,30 @@
+# Local project instructions and deployment
+/AGENTS.md
+/Sync-Addon.ps1
+
+# WoW addon packaging and local game data
+/.release/
+/dist/
+/build/
+/*.zip
+/WTF/
+/SavedVariables/
+
+# Lua bytecode and logs
+*.luac
+luac.out
+*.log
+
+# Editor settings, backups and temporary files
+.vscode/
+.idea/
+*.swp
+*.swo
+*.bak
+*.tmp
+*~
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
