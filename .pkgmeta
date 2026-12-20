@@ -1,4 +1,4 @@
-package-as: MinimalSummons
+package-as: SwiftSummon
 enable-nolib-creation: no
 
 ignore:

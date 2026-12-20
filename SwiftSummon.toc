@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: SwiftSummon
+## IconTexture: 134075
+## Notes: A Summon Queue for Minimalists
+## Author: Curse
+## Version: 0.1.0
+## SavedVariables: SwiftSummonDB
+## SavedVariablesPerCharacter: SwiftSummonCharacterDB
+SwiftSummon.lua

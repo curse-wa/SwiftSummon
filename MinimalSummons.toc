@@ -1,8 +1,0 @@
-## Interface: 16001
-## Title: Minimal Summons
-## Notes: Summoning tools
-## Author: Curse
-## Version: 0.1.0
-## SavedVariables: MinimalSummonsDB
-## SavedVariablesPerCharacter: MinimalSummonsCharacterDB
-MinimalSummons.lua
