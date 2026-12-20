@@ -40,6 +40,8 @@ local function migrateRules()
     db.triggers = nil
 end
 
+local secret = issecretvalue or function() return false end
+
 local function matches(message)
     if message:find("[SwiftSummon] ",1,true) == 1 then return false end
     local lower = message:lower()
@@ -124,7 +126,7 @@ end
 
 -- Keep wire text plain for players without the addon.
 local function colorAnnouncement(_, _, message, ...)
-    if not enabled() then return false end
+    if secret(message) or not enabled() then return false end
     local body = message:match("^%[SwiftSummon%] (.+)$")
     if body then return false, tag..body.."|r", ... end
     return false
@@ -690,11 +692,12 @@ enqueue = function(guid, deferRender)
     return entry
 end
 
-local function request(guid)
-    if not guid then return end
+local function request(guid, received)
+    if not guid or (removed[guid] and received and removed[guid] >= received) then return end
     removed[guid] = nil
     local entry = findEntry(guid) or enqueue(guid)
     if not entry then return end
+    if received then entry.time = math.min(entry.time, received) end
     entry.observed = entry.observed + 1
     updateCount(entry, entry.observed)
     if entry.observed > 1 and not entry.scheduled then
@@ -707,6 +710,57 @@ local function request(guid)
             end
         end)
     end
+end
+
+-- Chat lockdown can outlast combat. Save only readable values and use the
+-- original line ID to look up missing fields once the client allows it.
+local deferred, retryPending = {}, false
+local function lookup(api, id)
+    if not api or not id then return end
+    local ok, value = pcall(api, id)
+    if ok and not secret(value) then return value end
+end
+
+local function replayChat()
+    if InCombatLockdown() then return end
+    local waiting = {}
+    for _, line in ipairs(deferred) do
+        local text = line.text or lookup(chatAPI.GetChatLineText, line.id)
+        if not text or matches(text) then
+            local guid = line.guid or lookup(chatAPI.GetChatLineSenderGUID, line.id)
+            if not guid and line.sender then guid = resolveName(line.sender) end
+            if text and guid and roster()[guid] then
+                if not db.ignoreOwn or guid ~= UnitGUID("player") then
+                    request(guid, line.time)
+                end
+            elseif line.tries < 6 then
+                line.tries = line.tries + 1
+                waiting[#waiting+1] = line
+            end
+        end
+    end
+    deferred = waiting
+    if #waiting > 0 and not retryPending then
+        retryPending = true
+        C_Timer.After(.5,function()
+            retryPending = false
+            replayChat()
+        end)
+    end
+end
+
+local function groupChat(text, sender, id, guid)
+    if secret(text) then text = nil end
+    if secret(guid) then guid = nil end
+    if secret(sender) then sender = nil end
+    if secret(id) then id = nil end
+    if text and not matches(text) then return end
+    if text and guid and not InCombatLockdown() then
+        if not db.ignoreOwn or guid ~= UnitGUID("player") then request(guid) end
+        return
+    end
+    deferred[#deferred+1] = {text=text, sender=sender, guid=guid, id=id, time=GetTime(), tries=0}
+    if not InCombatLockdown() and not retryPending then replayChat() end
 end
 
 local function panel(parent, w, h)
@@ -1092,6 +1146,7 @@ events:SetScript("OnEvent", function(self, event, ...)
         end
         fade(true)
     elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_LOGIN" then
+        replayChat()
         checkGroup()
         for _, row in ipairs(rows) do row.highlight:SetAlpha(1) end
         applyDisplay()
@@ -1100,13 +1155,14 @@ events:SetScript("OnEvent", function(self, event, ...)
     elseif event == "BAG_UPDATE_DELAYED" then
         updateShards()
     elseif event == "CHAT_MSG_ADDON" then
-        receive(...)
+        local key, payload, distribution, sender = ...
+        if not secret(key) and not secret(payload) and not secret(distribution) and not secret(sender) then
+            receive(key, payload, distribution, sender)
+        end
     elseif event:match("^UNIT_SPELLCAST") then
         if enabled() then spellEvent(event, ...) end
     elseif event:match("^CHAT_MSG") then
-        local guid = select(12, ...)
-        if db.ignoreOwn and guid == UnitGUID("player") then return end
-        if matches((...)) then request(guid) end
+        groupChat((...), select(2,...), select(11,...), select(12,...))
     else
         local members = roster()
         checkGroup()
