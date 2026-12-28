@@ -401,7 +401,7 @@ end
 
 local function finishCast()
     if not casting then return end
-    broadcast("STOP", casting.guid)
+    if casting.queued then broadcast("STOP", casting.guid) end
     casting = nil
     active[UnitGUID("player")] = nil
     refreshIcons()
@@ -436,13 +436,19 @@ local function spellEvent(event, unit, a, b, c)
         end
         pending, clicked = nil, nil
         local entry = findEntry(guid)
-        if not entry then return end
+        local targetUnit = guid and roster()[guid]
+        if not entry and not (db.announceManual and targetUnit) then return end
+        local name = entry and entry.name or playerName(targetUnit)
+        if not name then return end
         finishCast()
-        casting = {id=a, guid=guid, channel=channelStart}
-        mark(UnitGUID("player"), guid)
-        broadcast("START", guid)
+        casting = {id=a, guid=guid, channel=channelStart, queued=entry ~= nil}
+        -- START creates a queue entry on peers, so only send it for requests.
+        if entry then
+            mark(UnitGUID("player"), guid)
+            broadcast("START", guid)
+        end
         local send = chatAPI.SendChatMessage or SendChatMessage
-        send(announcement(entry.name), channel())
+        send(announcement(name), channel())
     elseif casting and (casting.id == a or event == "UNIT_SPELLCAST_CHANNEL_STOP") then
         if event == "UNIT_SPELLCAST_STOP" then
             -- The initial cast can stop just before its channel begins.
@@ -1022,10 +1028,17 @@ local function createSettings()
     local template = field(output,22,-82,485,240)
     template:SetText(db.output)
     template:SetCursorPosition(0)
-    text(output,"{target}     Player being summoned",16,-132)
-    text(output,"{shards}    Number of Soul Shards in your bags",16,-160)
-    text(output,"{zone}       Your current zone",16,-188)
-    text(output,"{subzone}  Your current subzone",16,-216)
+    local manual = CreateFrame("CheckButton",nil,output,"UICheckButtonTemplate")
+    manual:SetPoint("TOPLEFT",12,-114)
+    manual:SetChecked(db.announceManual)
+    text(output,"Announce manual summons for players outside the queue",50,-123)
+    manual:SetScript("OnClick",function(self)
+        db.announceManual = self:GetChecked() and true or false
+    end)
+    text(output,"{target}     Player being summoned",16,-170)
+    text(output,"{shards}    Number of Soul Shards in your bags",16,-198)
+    text(output,"{zone}       Your current zone",16,-226)
+    text(output,"{subzone}  Your current subzone",16,-254)
     local function saveOutput(self)
         local body = strtrim(self:GetText()):gsub("^%[SwiftSummon%]%s*", "")
         db.output = body ~= "" and body or defaultOutput
@@ -1034,8 +1047,10 @@ local function createSettings()
     template:SetScript("OnEditFocusLost",function(self) self:SetText(db.output) end)
     addResetButton(output,function()
         db.output = defaultOutput
+        db.announceManual = true
+        manual:SetChecked(true)
         template:SetText(db.output)
-    end,-278)
+    end,-316)
 
 end
 
@@ -1104,6 +1119,7 @@ events:SetScript("OnEvent", function(self, event, ...)
         end
         migrateRules()
         db.output = db.output or defaultOutput
+        if db.announceManual == nil then db.announceManual = true end
         createSettings()
         SLASH_SWIFTSUMMON1, SLASH_SWIFTSUMMON2, SLASH_SWIFTSUMMON3 = "/ss", "/swift", "/swiftsummon"
         SlashCmdList.SWIFTSUMMON = function(message)
